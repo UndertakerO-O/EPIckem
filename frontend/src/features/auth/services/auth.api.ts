@@ -1,55 +1,54 @@
-import { AUTH_API_BASE_URL } from "../../../shared/config/api";
+import { authClient } from "../auth-client";
 
-type AuthResponse = {
-  error?: { message?: string };
-  message?: string | string[];
-};
-
-async function postAuthRequest(
-  path: string,
-  payload: Record<string, string>,
-): Promise<void> {
-  if (!AUTH_API_BASE_URL) {
+function getAuthClient() {
+  if (!authClient) {
     throw new Error("Authentication is not configured for this site yet.");
   }
-
-  let response: Response;
-  try {
-    response = await fetch(`${AUTH_API_BASE_URL}/${path}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    throw new Error(
-      "Could not reach the authentication service. Please try again.",
-    );
-  }
-
-  const result = (await response.json().catch(() => ({}))) as AuthResponse;
-  if (!response.ok) {
-    const message =
-      result.error?.message ??
-      (Array.isArray(result.message)
-        ? result.message.join(" ")
-        : result.message) ??
-      "The request could not be completed. Check your details and try again.";
-    throw new Error(message);
-  }
+  return authClient;
 }
 
-export function signInWithEmail(
-  email: string,
-  password: string,
-): Promise<void> {
-  return postAuthRequest("sign-in/email", { email, password });
+export async function getCurrentUser() {
+  const { data, error } = await getAuthClient().getSession();
+  if (error) throw new Error(error.message);
+  return data?.user ?? null;
 }
 
-export function signUpWithEmail(
+export async function signInWithEmail(email: string, password: string) {
+  const { data, error } = await getAuthClient().signIn.email({
+    email,
+    password,
+  });
+  if (error) throw new Error(error.message);
+  return data?.user ?? null;
+}
+
+export async function signUpWithEmail(
   name: string,
   email: string,
   password: string,
-): Promise<void> {
-  return postAuthRequest("sign-up/email", { name, email, password });
+) {
+  const { data, error } = await getAuthClient().signUp.email({
+    name,
+    email,
+    password,
+  });
+  if (error) throw new Error(error.message);
+  return data?.user ?? null;
+}
+
+export async function verifyEmail(email: string, otp: string): Promise<void> {
+  const { data, error } = await getAuthClient().$fetch(
+    "/email-otp/verify-email",
+    {
+      method: "POST",
+      body: { email, otp },
+    },
+  );
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Email verification failed. Please try again.");
+}
+
+export async function signOut(): Promise<void> {
+  const { error } = await getAuthClient().signOut();
+  if (error) throw new Error(error.message);
 }

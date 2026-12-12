@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { signInWithEmail, signUpWithEmail } from "../services/auth.api";
+import { computed, onMounted, ref } from "vue";
+import {
+  getCurrentUser,
+  signInWithEmail,
+  signOut,
+  signUpWithEmail,
+  verifyEmail,
+} from "../services/auth.api";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "verify";
 
 const params = new URLSearchParams(window.location.search);
 const mode = ref<AuthMode>(
@@ -12,10 +18,11 @@ const name = ref("");
 const email = ref("");
 const password = ref("");
 const confirmPassword = ref("");
+const verificationCode = ref("");
 const isSubmitting = ref(false);
 const errorMessage = ref("");
 const successMessage = ref("");
-const isAuthenticated = ref(false);
+const currentUser = ref<{ email: string; name?: string } | null>(null);
 const homePath = window.location.pathname;
 
 const isRegister = computed(() => mode.value === "register");
@@ -37,6 +44,17 @@ function changeMode(nextMode: AuthMode): void {
   window.history.replaceState({}, "", nextUrl);
 }
 
+onMounted(async () => {
+  try {
+    currentUser.value = await getCurrentUser();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : "Could not restore your session. Please try again.";
+  }
+});
+
 async function submitForm(): Promise<void> {
   errorMessage.value = "";
   successMessage.value = "";
@@ -49,23 +67,74 @@ async function submitForm(): Promise<void> {
   isSubmitting.value = true;
   try {
     if (isRegister.value) {
-      await signUpWithEmail(
+      const user = await signUpWithEmail(
         name.value.trim(),
         email.value.trim(),
         password.value,
       );
-      changeMode("login");
-      successMessage.value =
-        "Your account has been created. You can now sign in.";
+      if (!user?.emailVerified) {
+        changeMode("verify");
+        successMessage.value = "Check your inbox for the verification code.";
+      } else {
+        currentUser.value = await getCurrentUser();
+        if (!currentUser.value) {
+          changeMode("login");
+          successMessage.value = "Account created. Sign in to continue.";
+        }
+      }
     } else {
       await signInWithEmail(email.value.trim(), password.value);
-      isAuthenticated.value = true;
+      currentUser.value = await getCurrentUser();
+      if (!currentUser.value) {
+        throw new Error("Sign-in succeeded, but no active session was found.");
+      }
     }
   } catch (error) {
     errorMessage.value =
       error instanceof Error
         ? error.message
         : "Something went wrong. Please try again.";
+  } finally {
+    isSubmitting.value = false;
+  }
+}
+
+async function submitVerification(): Promise<void> {
+  errorMessage.value = "";
+  successMessage.value = "";
+  isSubmitting.value = true;
+  try {
+    await verifyEmail(email.value.trim(), verificationCode.value.trim());
+    currentUser.value = await getCurrentUser();
+    if (currentUser.value) {
+      successMessage.value = "Your email is verified.";
+    } else {
+      changeMode("login");
+      successMessage.value = "Email verified. Sign in to continue.";
+    }
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : "Email verification failed. Please try again.";
+  } finally {
+    isSubmitting.value = false;
+  }
+}
+
+async function submitSignOut(): Promise<void> {
+  errorMessage.value = "";
+  isSubmitting.value = true;
+  try {
+    await signOut();
+    currentUser.value = null;
+    password.value = "";
+    changeMode("login");
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : "Could not sign out. Please try again.";
   } finally {
     isSubmitting.value = false;
   }
@@ -98,21 +167,34 @@ async function submitForm(): Promise<void> {
     <section class="auth-panel" aria-labelledby="auth-title">
       <a class="back-link" :href="homePath">← Back to tournaments</a>
 
-      <div
-        v-if="isAuthenticated"
-        class="auth-card success-card"
-        aria-live="polite"
-      >
+      <div v-if="currentUser" class="auth-card success-card" aria-live="polite">
         <div class="success-icon">✓</div>
         <p class="eyebrow">YOU'RE SIGNED IN</p>
-        <h2 id="auth-title">Welcome to EPIckem</h2>
-        <p class="form-intro">
-          Your account is ready. Head back to the tournaments to explore the
-          demo.
+        <h2 id="auth-title">
+          Welcome{{currentUser.name ? `, ${currentUser.name}` : ""}}
+        </h2>
+        <p class="form-intro">Signed in as {{ currentUser.email }}.</p>
+        <p v-if="errorMessage" class="form-message error-message" role="alert">
+          {{ errorMessage }}
+        </p>
+        <p
+          v-if="successMessage"
+          class="form-message success-message"
+          role="status"
+        >
+          {{ successMessage }}
         </p>
         <a class="submit-button continue-button" :href="homePath"
           >Explore tournaments <span>↗</span></a
         >
+        <button
+          class="mode-prompt sign-out-button"
+          type="button"
+          :disabled="isSubmitting"
+          @click="submitSignOut"
+        >
+          {{ isSubmitting ? "Signing out…" : "Sign out" }}
+        </button>
       </div>
 
       <div v-else class="auth-card">
@@ -133,17 +215,61 @@ async function submitForm(): Promise<void> {
           </button>
         </div>
 
-        <p class="eyebrow form-eyebrow">YOUR NEXT MATCH STARTS HERE</p>
-        <h2 id="auth-title">{{ pageTitle }}</h2>
+        <p class="eyebrow form-eyebrow">
+          {{
+            mode === "verify"
+              ? "EMAIL VERIFICATION"
+              : "YOUR NEXT MATCH STARTS HERE"
+          }}
+        </p>
+        <h2 id="auth-title">
+          {{ mode === "verify" ? "Check your inbox" : pageTitle }}
+        </h2>
         <p class="form-intro">
           {{
-            isRegister
-              ? "Create an account to join the EPIckem community."
-              : "Sign in to continue to your tournaments."
+            mode === "verify"
+              ? `Enter the verification code sent to ${email}.`
+              : isRegister
+                ? "Create an account to join the EPIckem community."
+                : "Sign in to continue to your tournaments."
           }}
         </p>
 
-        <form class="auth-form" @submit.prevent="submitForm">
+        <form
+          v-if="mode === 'verify'"
+          class="auth-form"
+          @submit.prevent="submitVerification"
+        >
+          <label for="verification-code">Verification code</label>
+          <input
+            id="verification-code"
+            v-model="verificationCode"
+            name="verification-code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            required
+          />
+          <p
+            v-if="errorMessage"
+            class="form-message error-message"
+            role="alert"
+          >
+            {{ errorMessage }}
+          </p>
+          <p
+            v-if="successMessage"
+            class="form-message success-message"
+            role="status"
+          >
+            {{ successMessage }}
+          </p>
+          <button class="submit-button" type="submit" :disabled="isSubmitting">
+            {{ isSubmitting ? "Verifying…" : "Verify email" }}
+          </button>
+        </form>
+
+        <form v-else class="auth-form" @submit.prevent="submitForm">
           <label v-if="isRegister" for="display-name">Name</label>
           <input
             v-if="isRegister"
