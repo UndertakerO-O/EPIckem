@@ -8,9 +8,14 @@ const AuthPage = defineAsyncComponent(
 const TournamentsPage = defineAsyncComponent(
   () => import("../features/tournaments/pages/TournamentsPage.vue"),
 );
+const AdminPage = defineAsyncComponent(
+  () => import("../features/admin/pages/AdminPage.vue"),
+);
+const isAdminPage = new URLSearchParams(window.location.search).has("admin");
 </script>
 
 <template>
   <AuthPage v-if="isAuthPage" />
+  <AdminPage v-else-if="isAdminPage" />
   <TournamentsPage v-else />
 </template>
