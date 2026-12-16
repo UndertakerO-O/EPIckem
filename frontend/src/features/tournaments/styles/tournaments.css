@@ -534,6 +534,89 @@ nav a.active {
   font: 600 10px var(--display);
   text-transform: capitalize;
 }
+.registration-panel {
+  padding: 14px 25px;
+  border-bottom: 1px solid #efeee9;
+  background: #fbfcf7;
+}
+.registration-action,
+.registration-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.registration-action > div,
+.registration-state > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.registration-action strong,
+.registration-state strong {
+  color: #303229;
+  font: 600 11px var(--display);
+}
+.registration-action small,
+.registration-state small {
+  color: #85877c;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.registration-action input {
+  width: min(100%, 260px);
+  margin-top: 7px;
+  padding: 8px 9px;
+  border: 1px solid #deded3;
+  border-radius: 2px;
+  background: #fff;
+  color: #292b23;
+  font: 10px "DM Sans", sans-serif;
+}
+.registration-action button,
+.registration-action a {
+  flex: 0 0 auto;
+  padding: 10px 13px;
+  border: 0;
+  border-radius: 2px;
+  background: #d9ff5b;
+  color: #202318;
+  text-decoration: none;
+  font: 700 9px var(--display);
+  cursor: pointer;
+}
+.registration-action button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.registration-action button span,
+.registration-action a span {
+  margin-left: 9px;
+}
+.registration-check {
+  display: grid;
+  flex: 0 0 26px;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e7f0cc;
+  color: #647d22;
+  font-size: 13px;
+}
+.registration-state.registered {
+  justify-content: flex-start;
+}
+.registration-feedback {
+  margin: 9px 0 0;
+  font-size: 10px;
+}
+.registration-feedback.error {
+  color: #a33f31;
+}
+.registration-feedback.success {
+  color: #617827;
+}
 .detail-tabs {
   display: flex;
   gap: 22px;
@@ -911,6 +994,17 @@ footer > span b {
     padding: 14px 15px;
   }
   .detail-meta strong {
+    font-size: 8px;
+  }
+  .registration-panel {
+    padding: 13px 15px;
+  }
+  .registration-action {
+    align-items: flex-start;
+  }
+  .registration-action button,
+  .registration-action a {
+    padding: 9px 10px;
     font-size: 8px;
   }
   .detail-tabs {

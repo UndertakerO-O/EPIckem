@@ -4,6 +4,7 @@ export type MatchSide = {
   registration?: {
     user?: { displayName: string } | null;
     team?: { name: string } | null;
+    playerProfile?: { nickname: string } | null;
   } | null;
 };
 
@@ -39,6 +40,7 @@ export type Participant = {
   id: string;
   user?: { displayName: string } | null;
   team?: { name: string } | null;
+  playerProfile?: { id: string; nickname: string } | null;
 };
 
 export type Tournament = {
@@ -48,6 +50,8 @@ export type Tournament = {
   description?: string | null;
   startsAt: string;
   status: string;
+  registrationType?: "SOLO" | "TEAM";
+  capacity?: number | null;
   game?: { name: string };
   _count?: { registrations: number; stages: number };
   stages?: Stage[];
