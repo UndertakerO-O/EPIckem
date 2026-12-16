@@ -19,9 +19,5 @@ services:
         sync: false
       - key: FRONTEND_ORIGIN
         sync: false
-      - key: NEON_AUTH_JWKS_URL
-        sync: false
-      - key: NEON_AUTH_ISSUER
-        sync: false
       - key: NODE_ENV
         value: production

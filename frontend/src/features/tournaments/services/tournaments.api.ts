@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "../../../shared/config/api";
-import { getAuthToken } from "../../auth/services/auth.api";
+import { getAuthIdentityHeaders } from "../../auth/services/auth.api";
 import type { Match, Pool, Tournament } from "../types";
 
 async function getJson<T>(path: string): Promise<T> {
@@ -43,10 +43,10 @@ export type MyRegistration = {
 export async function getMyRegistration(
   tournamentId: string,
 ): Promise<MyRegistration | null> {
-  const token = await getAuthToken();
+  const authHeaders = await getAuthIdentityHeaders();
   const response = await fetch(
     `${API_BASE_URL}/tournaments/${tournamentId}/registrations/me`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    { headers: authHeaders },
   );
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as
@@ -61,13 +61,13 @@ export async function registerForTournament(
   tournamentId: string,
   nickname: string,
 ): Promise<MyRegistration> {
-  const token = await getAuthToken();
+  const authHeaders = await getAuthIdentityHeaders();
   const response = await fetch(
     `${API_BASE_URL}/tournaments/${tournamentId}/registrations/me`,
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...authHeaders,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ nickname }),

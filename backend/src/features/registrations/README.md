@@ -18,14 +18,13 @@ stage exists.
 
 Authenticated players register themselves through
 `POST /tournaments/:tournamentId/registrations/me`. This route requires a Neon
-Managed Auth JWT in `Authorization: Bearer <token>` and ignores client supplied
-user IDs. The server verifies the JWT using `NEON_AUTH_JWKS_URL` and
-`NEON_AUTH_ISSUER`, then reuses or creates a `PlayerProfile` keyed by the Neon
-subject and a unique, case-insensitive nickname. This is a competition profile,
-not a local password account. Check a player's status with
+Managed Auth session and sends its user ID in `X-Neon-Auth-User-Id`. The backend
+currently trusts this header without validating a JWT; the ID can be spoofed, so
+this temporary development mode must not be used in production. It reuses or
+creates a `PlayerProfile` keyed by the supplied Neon subject and a unique,
+case-insensitive nickname. This is a competition profile, not a local password
+account. Check a player's status with
 `GET /tournaments/:tournamentId/registrations/me`.
 
-The frontend obtains the token from the authenticated Neon session. Configure
-the JWKS URL and issuer in `backend/.env` for local development and in the
-Render service environment for deployment. Migrate the database after pulling
-the player profile migration.
+The frontend obtains the user ID from the authenticated Neon session. Migrate
+the database after pulling the player profile migration.

@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "../../../shared/config/api";
-import { getAuthToken } from "../../auth/services/auth.api";
+import { getAuthIdentityHeaders } from "../../auth/services/auth.api";
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -115,10 +115,10 @@ export async function searchPlayers(
 export async function createPlayerProfile(
   nickname: string,
 ): Promise<PlayerProfileOption> {
-  const token = await getAuthToken();
+  const authHeaders = await getAuthIdentityHeaders();
   return requestJson<PlayerProfileOption>("/players", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: authHeaders,
     body: JSON.stringify({ nickname }),
   });
 }
