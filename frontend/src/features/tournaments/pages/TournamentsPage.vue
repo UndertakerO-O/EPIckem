@@ -1,6 +1,13 @@
 <script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
 import "../styles/tournaments.css";
+import SiteHeader from "../../../shared/components/SiteHeader.vue";
+import { getCurrentUser } from "../../auth/services/auth.api";
 import { useTournaments } from "../composables/useTournaments";
+import {
+  getMyRegistration,
+  registerForTournament,
+} from "../services/tournaments.api";
 
 const {
   apiUnavailable,
@@ -19,20 +26,87 @@ const {
   tournaments,
   participantName,
 } = useTournaments();
+
+const currentUser = ref<Awaited<ReturnType<typeof getCurrentUser>>>(null);
+const myRegistration = ref<{
+  id: string;
+  status: string;
+  playerProfile: { nickname: string };
+} | null>(null);
+const registrationNickname = ref("");
+const registrationBusy = ref(false);
+const registrationMessage = ref("");
+const registrationError = ref("");
+const homePath = window.location.pathname;
+const registrationOpen = computed(() => {
+  const tournament = selectedTournament.value;
+  if (!tournament || apiUnavailable.value) return false;
+  const closedStatuses = ["REGISTRATION_CLOSED", "LIVE", "COMPLETED", "ARCHIVED"];
+  const beforeStart = new Date(tournament.startsAt).getTime() > Date.now();
+  const hasStage = (tournament.stages?.length ?? 0) > 0;
+  const capacity = tournament.capacity;
+  const registeredCount =
+    tournament._count?.registrations ?? tournament.registrations?.length ?? 0;
+  return (
+    beforeStart &&
+    !closedStatuses.includes(tournament.status) &&
+    !hasStage &&
+    (capacity == null || registeredCount < capacity)
+  );
+});
+
+async function refreshMyRegistration(): Promise<void> {
+  registrationError.value = "";
+  registrationMessage.value = "";
+  myRegistration.value = null;
+  if (!currentUser.value || !selectedTournament.value || apiUnavailable.value) return;
+  try {
+    myRegistration.value = await getMyRegistration(selectedTournament.value.id);
+    if (myRegistration.value?.playerProfile.nickname) {
+      registrationNickname.value = myRegistration.value.playerProfile.nickname;
+    }
+  } catch (error) {
+    registrationError.value =
+      error instanceof Error ? error.message : "Could not check your registration.";
+  }
+}
+
+async function registerForSelectedTournament(): Promise<void> {
+  if (!selectedTournament.value) return;
+  registrationBusy.value = true;
+  registrationError.value = "";
+  registrationMessage.value = "";
+  try {
+    myRegistration.value = await registerForTournament(
+      selectedTournament.value.id,
+      registrationNickname.value.trim(),
+    );
+    registrationMessage.value = "You are registered for this tournament.";
+    await selectTournament(selectedTournament.value);
+  } catch (error) {
+    registrationError.value =
+      error instanceof Error ? error.message : "Could not register for this tournament.";
+  } finally {
+    registrationBusy.value = false;
+  }
+}
+
+watch(selectedId, () => void refreshMyRegistration());
+
+onMounted(async () => {
+  try {
+    currentUser.value = await getCurrentUser();
+    registrationNickname.value = currentUser.value?.name?.trim() ?? "";
+  } catch {
+    currentUser.value = null;
+  }
+  await refreshMyRegistration();
+});
 </script>
 
 <template>
   <div class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="#top" aria-label="EPIckem home"
-        ><span class="brand-mark">E</span><span>EPI<span>ckem</span></span></a
-      >
-      <nav aria-label="Main navigation">
-        <a class="active" href="#tournaments">Tournaments</a
-        ><a href="#about">How it works</a>
-      </nav>
-      <a class="top-cta" href="?auth=login">Sign in <span>↗</span></a>
-    </header>
+    <SiteHeader />
 
     <main id="top">
       <section class="hero">
@@ -218,6 +292,34 @@ const {
                 >
               </div>
             </div>
+            <div class="registration-panel" aria-live="polite">
+              <template v-if="currentUser">
+                <div v-if="myRegistration" class="registration-state registered">
+                  <span class="registration-check">✓</span>
+                  <div><strong>You’re registered as {{ myRegistration.playerProfile.nickname }}</strong><small>Status: {{ myRegistration.status.toLowerCase() }}</small></div>
+                </div>
+                <div v-else-if="selectedTournament.registrationType === 'TEAM'" class="registration-state">
+                  <div><strong>Team registration</strong><small>Team sign-ups are not available in the website yet.</small></div>
+                </div>
+                <div v-else-if="registrationOpen" class="registration-action">
+                  <div><strong>Join this tournament</strong><small>Use your player nickname. It must be unique and will be reused in future tournaments.</small>
+                    <input v-model="registrationNickname" aria-label="Player nickname" maxlength="40" placeholder="Your player nickname" />
+                  </div>
+                  <button type="button" :disabled="registrationBusy || !registrationNickname.trim()" @click="registerForSelectedTournament">
+                    {{ registrationBusy ? "Registering…" : "Register" }} <span>↗</span>
+                  </button>
+                </div>
+                <div v-else class="registration-state">
+                  <div><strong>Registration is closed</strong><small>The tournament has started, reached capacity, or its stages are ready.</small></div>
+                </div>
+              </template>
+              <div v-else class="registration-action">
+                <div><strong>Want to play?</strong><small>Sign in or create an account to register for this tournament.</small></div>
+                <a :href="`${homePath}?auth=login`">Sign in to register <span>↗</span></a>
+              </div>
+              <p v-if="registrationError" class="registration-feedback error" role="alert">{{ registrationError }}</p>
+              <p v-else-if="registrationMessage" class="registration-feedback success" role="status">{{ registrationMessage }}</p>
+            </div>
             <div class="detail-tabs">
               <button
                 :class="{ current: selectedTab === 'matches' }"
@@ -295,7 +397,10 @@ const {
               >
                 <span>{{ String(index + 1).padStart(2, "0") }}</span
                 ><strong>{{
-                  player.user?.displayName ?? player.team?.name ?? "Participant"
+                  player.playerProfile?.nickname ??
+                  player.user?.displayName ??
+                  player.team?.name ??
+                  "Participant"
                 }}</strong
                 ><i>CONFIRMED</i>
               </div>

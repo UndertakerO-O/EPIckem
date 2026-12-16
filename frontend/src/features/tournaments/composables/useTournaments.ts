@@ -51,6 +51,7 @@ export function useTournaments() {
     return (
       side?.registration?.user?.displayName ??
       side?.registration?.team?.name ??
+      side?.registration?.playerProfile?.nickname ??
       "To be determined"
     );
   }

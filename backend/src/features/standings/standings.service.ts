@@ -21,6 +21,7 @@ interface PoolData {
     registration: {
       user: { displayName: string } | null;
       team: { name: string } | null;
+      playerProfile: { nickname: string } | null;
     };
   }[];
   matches: {
@@ -55,6 +56,7 @@ function calculatePoolStandings(
       name:
         registration.user?.displayName ??
         registration.team?.name ??
+        registration.playerProfile?.nickname ??
         registrationId,
     });
   }
@@ -152,6 +154,7 @@ export class StandingsService {
                   include: {
                     user: { select: { id: true, displayName: true } },
                     team: { select: { id: true, name: true } },
+                    playerProfile: { select: { id: true, nickname: true } },
                   },
                 },
               },

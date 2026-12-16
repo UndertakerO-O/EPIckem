@@ -270,7 +270,7 @@ async function submitSignOut(): Promise<void> {
         </form>
 
         <form v-else class="auth-form" @submit.prevent="submitForm">
-          <label v-if="isRegister" for="display-name">Name</label>
+          <label v-if="isRegister" for="display-name">Player nickname</label>
           <input
             v-if="isRegister"
             id="display-name"
@@ -278,7 +278,7 @@ async function submitSignOut(): Promise<void> {
             name="name"
             type="text"
             autocomplete="name"
-            placeholder="Your name"
+            placeholder="Choose a unique player nickname"
             required
           />
 

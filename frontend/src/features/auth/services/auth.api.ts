@@ -13,6 +13,14 @@ export async function getCurrentUser() {
   return data?.user ?? null;
 }
 
+export async function getAuthToken(): Promise<string> {
+  const { data, error } = await getAuthClient().getSession();
+  if (error) throw new Error(error.message);
+  const token = data?.session?.token;
+  if (!token) throw new Error("Sign in again to continue with this action.");
+  return token;
+}
+
 export async function signInWithEmail(email: string, password: string) {
   const { data, error } = await getAuthClient().signIn.email({
     email,
