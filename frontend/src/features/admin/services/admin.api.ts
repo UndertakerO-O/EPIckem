@@ -1,5 +1,4 @@
 import { API_BASE_URL } from "../../../shared/config/api";
-import { getAuthIdentityHeaders } from "../../auth/services/auth.api";
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -99,37 +98,6 @@ export async function createTournament(
   return requestJson<CreatedTournament>("/tournaments", {
     method: "POST",
     body: JSON.stringify(input),
-  });
-}
-
-export type PlayerProfileOption = { id: string; nickname: string };
-
-export async function searchPlayers(
-  search: string,
-): Promise<PlayerProfileOption[]> {
-  return requestJson<PlayerProfileOption[]>(
-    `/players?search=${encodeURIComponent(search)}`,
-  );
-}
-
-export async function createPlayerProfile(
-  nickname: string,
-): Promise<PlayerProfileOption> {
-  const authHeaders = await getAuthIdentityHeaders();
-  return requestJson<PlayerProfileOption>("/players", {
-    method: "POST",
-    headers: authHeaders,
-    body: JSON.stringify({ nickname }),
-  });
-}
-
-export async function addPlayerToTournament(
-  tournamentId: string,
-  playerProfileId: string,
-): Promise<void> {
-  await requestJson(`/tournaments/${tournamentId}/registrations`, {
-    method: "POST",
-    body: JSON.stringify({ playerProfileId }),
   });
 }
 

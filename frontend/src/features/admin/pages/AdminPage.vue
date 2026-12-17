@@ -3,16 +3,12 @@ import { computed, onMounted, ref } from "vue";
 import SiteHeader from "../../../shared/components/SiteHeader.vue";
 import { getCurrentUser } from "../../auth/services/auth.api";
 import {
-  addPlayerToTournament,
-  createPlayerProfile,
   createGame,
   createStage,
   createTournament as createTournamentRequest,
   getOrCreateLocalOrganizer,
   listGames,
-  searchPlayers,
   type GameOption,
-  type PlayerProfileOption,
 } from "../services/admin.api";
 import {
   getStageData,
@@ -46,16 +42,13 @@ const tournamentDraft = ref({
   description: "",
   startsAt: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
 });
-const participantSearch = ref("");
-const playerResults = ref<PlayerProfileOption[]>([]);
-const playerSearchDone = ref(false);
 const stageDraft = ref({
   name: "Main stage",
   format: "SINGLE_ELIMINATION" as "SINGLE_ELIMINATION" | "ROUND_ROBIN",
   bestOf: 1,
   poolCount: 1,
 });
-const setupStep = ref<"tournament" | "participants" | "stage">("tournament");
+const setupStep = ref<"tournament" | "stage">("tournament");
 
 const selectedStage = computed(
   () => selectedTournament.value?.stages?.find(({ id }) => id === selectedStageId.value) ?? null,
@@ -238,64 +231,11 @@ async function submitTournament(): Promise<void> {
     });
     await loadAdminData();
     await chooseTournament(created.id);
-    setupStep.value = "participants";
+    setupStep.value = "stage";
     activePanel.value = "setup";
-    successMessage.value = "Tournament created. Add solo participants to continue.";
+    successMessage.value = "Tournament created. Players can register from its public page.";
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Could not create the tournament.";
-  } finally {
-    setupBusy.value = false;
-  }
-}
-
-async function submitPlayerSearch(): Promise<void> {
-  const search = participantSearch.value.trim();
-  if (search.length < 2) {
-    errorMessage.value = "Enter at least two characters to search for a player.";
-    playerResults.value = [];
-    return;
-  }
-  errorMessage.value = "";
-  successMessage.value = "";
-  playerSearchDone.value = false;
-  try {
-    playerResults.value = await searchPlayers(search);
-    playerSearchDone.value = true;
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not search players.";
-  }
-}
-
-async function addPlayer(player: PlayerProfileOption): Promise<void> {
-  if (!selectedTournament.value) return;
-  errorMessage.value = "";
-  successMessage.value = "";
-  setupBusy.value = true;
-  try {
-    await addPlayerToTournament(selectedTournament.value.id, player.id);
-    await chooseTournament(selectedTournament.value.id);
-    playerResults.value = playerResults.value.filter(({ id }) => id !== player.id);
-    successMessage.value = `${player.nickname} added to the tournament.`;
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not add this player.";
-  } finally {
-    setupBusy.value = false;
-  }
-}
-
-async function createAndAddPlayer(): Promise<void> {
-  if (!selectedTournament.value) return;
-  errorMessage.value = "";
-  successMessage.value = "";
-  setupBusy.value = true;
-  try {
-    const player = await createPlayerProfile(participantSearch.value.trim());
-    await addPlayerToTournament(selectedTournament.value.id, player.id);
-    await chooseTournament(selectedTournament.value.id);
-    playerResults.value = [];
-    successMessage.value = `${player.nickname} profile created and added to the tournament.`;
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not create this player.";
   } finally {
     setupBusy.value = false;
   }
@@ -382,8 +322,7 @@ onMounted(async () => {
         <section v-if="activePanel === 'setup'" class="setup-panel">
           <div class="setup-steps" aria-label="Tournament setup steps">
             <button type="button" :class="{ current: setupStep === 'tournament' }" @click="setupStep = 'tournament'"><i>1</i> Tournament</button>
-            <button type="button" :disabled="!selectedTournament" :class="{ current: setupStep === 'participants' }" @click="setupStep = 'participants'"><i>2</i> Participants</button>
-            <button type="button" :disabled="!selectedTournament || confirmedParticipantCount < 2" :class="{ current: setupStep === 'stage' }" @click="setupStep = 'stage'"><i>3</i> Bracket / pools</button>
+            <button type="button" :disabled="!selectedTournament || confirmedParticipantCount < 2" :class="{ current: setupStep === 'stage' }" @click="setupStep = 'stage'"><i>2</i> Bracket / pools</button>
           </div>
 
           <section v-if="setupStep === 'tournament'" class="setup-card">
@@ -414,36 +353,8 @@ onMounted(async () => {
             </form>
           </section>
 
-          <section v-else-if="setupStep === 'participants'" class="setup-card">
-            <div class="setup-card-heading"><span class="admin-eyebrow">STEP 2</span><h2>Add participants</h2><p>Search registered player nicknames and add an existing player profile to this tournament.</p></div>
-            <label for="participant-tournament">Tournament</label>
-            <select id="participant-tournament" :value="selectedTournament?.id ?? ''" @change="chooseTournament(($event.target as HTMLSelectElement).value)">
-              <option v-for="tournament in tournaments" :key="tournament.id" :value="tournament.id">{{ tournament.name }}</option>
-            </select>
-            <div class="participant-count"><strong>{{ confirmedParticipantCount }}</strong><span>participants currently registered</span></div>
-            <form class="player-search-form" @submit.prevent="submitPlayerSearch">
-              <label for="participant-search">Player nickname</label>
-              <div class="player-search-control">
-                <input id="participant-search" v-model="participantSearch" required minlength="2" placeholder="Search by nickname" />
-                <button class="admin-primary" type="submit">Search</button>
-              </div>
-            </form>
-            <div v-if="playerResults.length" class="player-search-results" aria-live="polite">
-              <div v-for="player in playerResults" :key="player.id" class="player-search-result">
-                <span class="player-result-avatar">{{ player.nickname.slice(0, 1).toUpperCase() }}</span>
-                <strong>{{ player.nickname }}</strong>
-                <button type="button" :disabled="setupBusy" @click="addPlayer(player)">{{ setupBusy ? 'Adding…' : 'Add player' }}</button>
-              </div>
-            </div>
-            <div v-else-if="playerSearchDone" class="player-search-empty">
-              <p class="setup-hint">No player matched “{{ participantSearch.trim() }}”. You can create a nickname profile and add it to this tournament.</p>
-              <button type="button" class="admin-primary" :disabled="setupBusy" @click="createAndAddPlayer">{{ setupBusy ? 'Creating…' : 'Create nickname and add player' }}</button>
-            </div>
-            <button class="text-action" type="button" :disabled="confirmedParticipantCount < 2" @click="setupStep = 'stage'">Continue to bracket setup →</button>
-          </section>
-
           <section v-else class="setup-card">
-            <div class="setup-card-heading"><span class="admin-eyebrow">STEP 3</span><h2>Generate a bracket or pools</h2><p>{{ selectedTournament?.name }} · {{ confirmedParticipantCount }} participants</p></div>
+            <div class="setup-card-heading"><span class="admin-eyebrow">STEP 2</span><h2>Generate a bracket or pools</h2><p>{{ selectedTournament?.name }} · {{ confirmedParticipantCount }} participants</p></div>
             <label for="stage-tournament">Tournament</label>
             <select id="stage-tournament" :value="selectedTournament?.id ?? ''" @change="chooseTournament(($event.target as HTMLSelectElement).value)">
               <option v-for="tournament in tournaments" :key="tournament.id" :value="tournament.id">{{ tournament.name }}</option>
@@ -464,6 +375,7 @@ onMounted(async () => {
                 <label for="stage-pools">Number of pools</label>
                 <input id="stage-pools" v-model.number="stageDraft.poolCount" type="number" min="1" :max="Math.floor(confirmedParticipantCount / 2)" required />
               </template>
+              <p v-if="confirmedParticipantCount < 2" class="setup-hint">Players can register from the public tournament page. At least two participants are required before a stage can be generated.</p>
               <p v-if="selectedTournament?.stages?.length" class="setup-hint">This tournament already has {{ selectedTournament.stages.length }} stage(s). Generating another stage uses all registered participants; automatic qualification between stages is not implemented yet.</p>
               <button class="admin-primary" type="submit" :disabled="setupBusy || !selectedTournament || confirmedParticipantCount < 2">{{ setupBusy ? 'Generating…' : 'Generate stage' }} <span>↗</span></button>
             </form>
