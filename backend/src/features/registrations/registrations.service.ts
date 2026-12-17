@@ -11,6 +11,7 @@ import {
   TournamentStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service';
+import { NeonAuthIdentity } from '../../core/auth/neon-auth.guard';
 import { CreateRegistrationDto } from './dto/create-registration.dto';
 
 function getParticipantId(value: unknown, field: string): string | undefined {
@@ -19,6 +20,29 @@ function getParticipantId(value: unknown, field: string): string | undefined {
     throw new BadRequestException(`${field} must be a non-empty string`);
   }
   return value.trim();
+}
+
+function getNickname(
+  identity: NeonAuthIdentity,
+  requestedNickname?: unknown,
+): string {
+  const nickname =
+    (typeof requestedNickname === 'string' && requestedNickname.trim()) ||
+    identity.name?.trim() ||
+    identity.email?.split('@')[0]?.trim();
+  if (!nickname) {
+    throw new BadRequestException(
+      'Set a public nickname on your account before registering',
+    );
+  }
+  if (nickname.length > 40) {
+    throw new BadRequestException('Your nickname must be 40 characters or fewer');
+  }
+  return nickname;
+}
+
+function nicknameKey(nickname: string): string {
+  return nickname.normalize('NFKC').trim().toLocaleLowerCase('en-US');
 }
 
 @Injectable()
@@ -31,8 +55,14 @@ export class RegistrationsService {
     }
     const userId = getParticipantId(input.userId, 'userId');
     const teamId = getParticipantId(input.teamId, 'teamId');
-    if (Boolean(userId) === Boolean(teamId)) {
-      throw new BadRequestException('Provide exactly one of userId or teamId');
+    const playerProfileId = getParticipantId(
+      input.playerProfileId,
+      'playerProfileId',
+    );
+    if ([userId, teamId, playerProfileId].filter(Boolean).length !== 1) {
+      throw new BadRequestException(
+        'Provide exactly one of userId, teamId, or playerProfileId',
+      );
     }
     if (
       input.seed !== undefined &&
@@ -40,10 +70,19 @@ export class RegistrationsService {
     ) {
       throw new BadRequestException('seed must be a positive integer');
     }
+    if (input.nickname !== undefined && typeof input.nickname !== 'string') {
+      throw new BadRequestException('nickname must be a string');
+    }
 
     try {
       return await this.prisma.$transaction(
-        (tx) => this.register(tx, tournamentId, userId, teamId, input.seed),
+        (tx) =>
+          this.register(
+            tx,
+            tournamentId,
+            { userId, teamId, playerProfileId },
+            input.seed,
+          ),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (error: unknown) {
@@ -51,11 +90,99 @@ export class RegistrationsService {
     }
   }
 
+  async createForAuthenticatedUser(
+    tournamentId: string,
+    input: CreateRegistrationDto,
+    identity: NeonAuthIdentity,
+  ) {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('Request body must be an object');
+    }
+    if (
+      input.seed !== undefined &&
+      (!Number.isInteger(input.seed) || input.seed < 1)
+    ) {
+      throw new BadRequestException('seed must be a positive integer');
+    }
+    if (input.nickname !== undefined && typeof input.nickname !== 'string') {
+      throw new BadRequestException('nickname must be a string');
+    }
+
+    const nickname = getNickname(identity, input.nickname);
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          let playerProfile = await tx.playerProfile.findUnique({
+            where: { neonAuthUserId: identity.subject },
+          });
+          if (!playerProfile) {
+            const matchingNickname = await tx.playerProfile.findUnique({
+              where: { nicknameKey: nicknameKey(nickname) },
+            });
+            if (matchingNickname?.neonAuthUserId) {
+              throw new ConflictException('This nickname is already in use');
+            }
+            playerProfile = matchingNickname
+              ? await tx.playerProfile.update({
+                  where: { id: matchingNickname.id },
+                  data: { neonAuthUserId: identity.subject },
+                })
+              : await tx.playerProfile.create({
+                  data: {
+                    neonAuthUserId: identity.subject,
+                    nickname,
+                    nicknameKey: nicknameKey(nickname),
+                  },
+                });
+          }
+          return this.register(
+            tx,
+            tournamentId,
+            { playerProfileId: playerProfile.id },
+            input.seed,
+          );
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error: unknown) {
+      this.handleRegistrationError(error);
+    }
+  }
+
+  async findForAuthenticatedUser(
+    tournamentId: string,
+    identity: NeonAuthIdentity,
+  ) {
+    const playerProfile = await this.prisma.playerProfile.findUnique({
+      where: { neonAuthUserId: identity.subject },
+      select: { id: true },
+    });
+    if (!playerProfile) return null;
+
+    return this.prisma.registration.findUnique({
+      where: {
+        tournamentId_playerProfileId: {
+          tournamentId,
+          playerProfileId: playerProfile.id,
+        },
+      },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        playerProfile: { select: { nickname: true } },
+      },
+    });
+  }
+
   private async register(
     tx: Prisma.TransactionClient,
     tournamentId: string,
-    userId: string | undefined,
-    teamId: string | undefined,
+    participant: {
+      userId?: string;
+      teamId?: string;
+      playerProfileId?: string;
+    },
     seed: number | undefined,
   ) {
     const tournament = await tx.tournament.findUnique({
@@ -68,19 +195,21 @@ export class RegistrationsService {
 
     this.assertRegistrationOpen(tournament);
     await this.assertCapacityAvailable(tx, tournamentId, tournament.capacity);
-    await this.assertParticipantAllowed(tx, tournament, userId, teamId);
+    await this.assertParticipantAllowed(tx, tournament, participant);
 
     return tx.registration.create({
       data: {
         tournamentId,
-        userId: userId ?? null,
-        teamId: teamId ?? null,
+        userId: participant.userId ?? null,
+        teamId: participant.teamId ?? null,
+        playerProfileId: participant.playerProfileId ?? null,
         seed,
         status: RegistrationStatus.CONFIRMED,
       },
       include: {
         user: { select: { id: true, displayName: true } },
         team: { select: { id: true, name: true } },
+        playerProfile: { select: { id: true, nickname: true } },
       },
     });
   }
@@ -128,11 +257,17 @@ export class RegistrationsService {
       minTeamSize: number | null;
       maxTeamSize: number | null;
     },
-    userId: string | undefined,
-    teamId: string | undefined,
+    participant: {
+      userId?: string;
+      teamId?: string;
+      playerProfileId?: string;
+    },
   ): Promise<void> {
+    const { userId, teamId, playerProfileId } = participant;
     if (
-      (tournament.registrationType === RegistrationType.SOLO && !userId) ||
+      (tournament.registrationType === RegistrationType.SOLO &&
+        !userId &&
+        !playerProfileId) ||
       (tournament.registrationType === RegistrationType.TEAM && !teamId)
     ) {
       throw new BadRequestException(
@@ -143,6 +278,14 @@ export class RegistrationsService {
     if (userId) {
       const user = await tx.user.findUnique({ where: { id: userId } });
       if (!user) throw new NotFoundException('User not found');
+      return;
+    }
+    if (playerProfileId) {
+      const profile = await tx.playerProfile.findUnique({
+        where: { id: playerProfileId },
+        select: { id: true },
+      });
+      if (!profile) throw new NotFoundException('Player profile not found');
       return;
     }
     if (!teamId) throw new BadRequestException('A participant ID is required');
@@ -167,7 +310,9 @@ export class RegistrationsService {
       throw error;
     }
     if (error.code === 'P2002') {
-      throw new ConflictException('This participant is already registered');
+      throw new ConflictException(
+        'This nickname is already in use or the player is already registered',
+      );
     }
     if (error.code === 'P2034') {
       throw new ConflictException('Registration could not be completed; retry');

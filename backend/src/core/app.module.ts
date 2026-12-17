@@ -8,6 +8,7 @@ import { StagesModule } from '../features/stages/stages.module';
 import { StandingsModule } from '../features/standings/standings.module';
 import { TournamentsModule } from '../features/tournaments/tournaments.module';
 import { UsersModule } from '../features/users/users.module';
+import { PlayersModule } from '../features/players/players.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { UsersModule } from '../features/users/users.module';
     MatchesModule,
     StandingsModule,
     UsersModule,
+    PlayersModule,
   ],
 })
 export class AppModule {}

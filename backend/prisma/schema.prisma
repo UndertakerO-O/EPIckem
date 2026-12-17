@@ -235,22 +235,35 @@ model TeamMember {
   @@id([teamId, userId])
 }
 
+model PlayerProfile {
+  id            String         @id @default(cuid())
+  neonAuthUserId String?       @unique
+  nickname      String
+  nicknameKey   String         @unique
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  registrations Registration[]
+}
+
 model Registration {
   id            String             @id @default(cuid())
   tournamentId  String
   userId        String?
   teamId        String?
+  playerProfileId String?
   seed          Int?
   status        RegistrationStatus @default(PENDING)
   createdAt     DateTime           @default(now())
   tournament    Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   user          User?              @relation(fields: [userId], references: [id])
   team          Team?              @relation(fields: [teamId], references: [id])
+  playerProfile PlayerProfile?     @relation(fields: [playerProfileId], references: [id], onDelete: Restrict)
   matchSides    MatchSide[]
   poolStandings PoolStanding[]
 
   @@unique([tournamentId, userId])
   @@unique([tournamentId, teamId])
+  @@unique([tournamentId, playerProfileId])
 }
 
 model Stage {

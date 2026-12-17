@@ -240,6 +240,7 @@ export class TournamentsService {
           include: {
             user: { select: { id: true, displayName: true } },
             team: { select: { id: true, name: true } },
+            playerProfile: { select: { id: true, nickname: true } },
           },
         },
       },
